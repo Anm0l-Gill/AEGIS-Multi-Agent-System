@@ -34,9 +34,9 @@ class ExampleAgent(Brain):
         
         # Initalize any variables or data structures here
         # Some potentially useful suggestions:
-        # self._locs_with_survs_and_amount: dict[Location, int] = {}
-        # self._visited_locations: set[Location] = set()
-        # self._agent_locations: list[Location | None] = [None] * self.NUM_AGENTS
+        self._locs_with_survs_and_amount: dict[Location, int] = {}
+        self._visited_locations: set[Location] = set()
+        self._agent_locations: list[Location | None] = [None] * self.NUM_AGENTS
         self._current_goal: Location | None = None
 
     @override
