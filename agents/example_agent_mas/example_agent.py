@@ -20,6 +20,7 @@ from aegis import (
     create_location,
 )
 from mas.agent import BaseAgent, Brain, AgentController
+import heapq
 
 
 class ExampleAgent(Brain):
@@ -131,3 +132,53 @@ class ExampleAgent(Brain):
         self._agent.log(f"SENDING {command}")
         self._agent.send(command)
         self._agent.send(END_TURN())
+
+    def a_star_path(self, start_location: Location, goal_location: Location) -> Direction:
+
+        to_visit =  []
+        world = self.get_world()
+        visited = [[False for y in range(world.height)] for x in range(world.width)]
+
+        heuristic = self.chebyshev_distance(start_location, goal_location)
+        heapq.heappush(to_visit, (heuristic, [start_location]))
+
+        while len(to_visit) > 0:
+            next_cell_details = heapq.heappop(to_visit)
+            next_path = next_cell_details[1]
+            next_location = next_path[-1]
+            current_distance = next_cell_details[0] - self.chebyshev_distance(next_location, goal_location)
+            next_cell = world.get_cell_at(next_location)
+
+            if visited[next_location.x][next_location.y]:
+                continue
+
+            visited[next_location.x][next_location.y] = True
+
+            if next_cell.has_survivors:
+                next_location = next_path[1]
+                next_direction = start_location.direction_to(next_location)
+                print(f"Next Location: {next_location}")
+                return next_direction
+
+            for direction in Direction:
+
+                neighbour_location = next_location.add(direction)
+                neighbour_cell = world.get_cell_at(neighbour_location)
+
+                if neighbour_cell is None:
+                    continue
+
+                if neighbour_cell.is_fire_cell() or neighbour_cell.is_killer_cell():
+                    continue
+
+                if not visited[neighbour_location.x][neighbour_location.y]:
+
+                    heuristic = self.chebyshev_distance(neighbour_location, goal_location)
+                    move_cost = world.get_cell_at(neighbour_location).move_cost
+
+                    heapq.heappush(to_visit, (current_distance + heuristic + move_cost, next_path[:] + [neighbour_location]))
+
+        return Direction.CENTER
+
+    def chebyshev_distance(self, location1, location2):
+        return max(abs(location1.x - location2.x), abs(location1.y - location2.y))
