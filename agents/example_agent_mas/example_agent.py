@@ -36,8 +36,13 @@ class ExampleAgent(Brain):
         # Some potentially useful suggestions:
         self._locs_with_survs_and_amount: dict[Location, int] = {}
         self._visited_locations: set[Location] = set()
-        self._agent_locations: list[Location | None] = [None] * self.NUM_AGENTS
+        self._agent_locations: dict[int, Location] = {}
         self._current_goal: Location | None = None
+        # Could change the dict from a bool to an int to see how many turns an agent needs to sleep
+        self._needs_sleep: bool = False
+        # An idea for how to handle team dig, if an agent is performing a team dig, it will be set to True
+        self._perform_team_dig = False
+ 
 
     @override
     def handle_send_message_result(self, smr: SEND_MESSAGE_RESULT) -> None:
@@ -47,16 +52,26 @@ class ExampleAgent(Brain):
 
         self._agent.log(f"SEND_MESSAGE_RESULT: {smr}")
 
-        # Below is an example of how you could structure your message handling.
-        # For this approach, your message consists of a message type string followed by numeric information (e.g. coordinates)
-        # Different parts of the message are split by spaces so we can easily separate them
-
-        # Example message: receiving "MOVE 2 1" tells this agent to move to Location (2, 1)
-
-        # We can start by splitting the message components into a list of strings based on spaces
         msg_list = smr.msg.split()
 
-        if msg_list[0] == "MOVE":
+        # Set initial locations of agents
+        if msg_list[0] == "UPDATE_LOCATION":
+            # Extract the agent ID from the message
+            agent_id = int(msg_list[1])
+            # Extract the location from the rest of the message
+            location_x = int(msg_list[2])
+            location_y = int(msg_list[3])
+            # Create a Location object from the extracted coordinates.
+            location = create_location(location_x, location_y)
+
+            # Store the agent's current location in the agent_locations list
+            self._agent_locations[agent_id] = location
+
+            self._agent.log(f"Agent {agent_id} is at location: {location} \n\n\n")
+
+
+
+        elif msg_list[0] == "MOVE":
             # Extract the location from the rest of the message
             # Remember to convert numbers from a strings to integers
             location_x = int(msg_list[1])
@@ -69,7 +84,47 @@ class ExampleAgent(Brain):
             # Log the received message and the agent's location.
             self._agent.log(f"Agent {self._agent.get_agent_id().id} is heading to location: {location}")
 
-        # you can add cases for other types of messages here
+
+        # Set goal location to the location of the agent asking for help, message format: HELP <agent_id>
+        # Ex: "HELP 1" would set the goal to the location of agent 1
+        # Also sets perform_team_dig for that agent to True, so that 
+        # Could use to ask nearest agent for help
+        elif msg_list[0] == "HELP":
+            agent_id = int(msg_list[1])
+
+            if agent_id in self._agent_locations:
+                help_location = self._agent_locations[agent_id]
+
+                self._current_goal = help_location
+
+                self._perform_team_dig = True
+
+                self._agent.log(f"Agent {self._agent.get_agent_id().id} is helping {agent_id}\n\n")
+            
+
+            else: 
+                self._agent.log(f"Agent {agent_id} is not in agent locations, may have died or does not exist")
+
+        
+        # Set goal to nearest charging station, message format: CHARGE <agent_id>
+        # Also sets needs_sleep to True
+        # Ex: "CHARGE 1" would set the goal to the nearest charging station for agent 1
+        elif msg_list[0] == "CHARGE":
+            agent_id = int(msg_list[1])
+            world = self.get_world()
+          
+            current_location = self._agent_locations[agent_id]
+            charging_station_location = self.get_nearest_charging_station(world, current_location)
+
+            if charging_station_location is not None:
+                self._current_goal = charging_station_location
+                # Set specific agent needs sleep to true
+                self._needs_sleep[agent_id] = True 
+                self._agent.log(f"Agent {agent_id} headed to {charging_station_location} to charge")
+            else:
+                self._agent.log(f"There are no charging stations available, may not exist")
+
+
 
         else:
             # A message was sent that doesn't match any of our known formats
@@ -83,13 +138,18 @@ class ExampleAgent(Brain):
 
         # Using AgentIDList() will send the message to all agents in your group
         # Useful for broadcasting information, such as about the world state (e.g. to tell people a survivor was saved) or needing help with a task (e.g. need another agent to help dig this rubble)).
-        self._agent.send(SEND_MESSAGE(AgentIDList(), f"Hello from agent {self._agent.get_agent_id().id}!"))
+        # self._agent.send(SEND_MESSAGE(AgentIDList(), f"Hello from agent {self._agent.get_agent_id().id}!"))
+
+        if self._agent.get_round_number() == 1:
+            # Set spawn location
+            message = f"UPDATE_LOCATION {self._agent.get_agent_id().id} {self._agent.get_location().x} {self._agent.get_location().y}"
+            self._agent.send(SEND_MESSAGE(AgentIDList(), message))
 
         # Putting in a specific agent ID will send to that agent only (e.g. sending information to a group leader).
         # Here we are telling agent 2 to move to our current location if we are the leader (ID = 1)
-        if self._agent.get_agent_id().id == 1:
-            message = f"MOVE {self._agent.get_location().x} {self._agent.get_location().y}"
-            self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(2, 2)]), message))
+        # if self._agent.get_agent_id().id == 1:
+        #     message = f"MOVE {self._agent.get_location().x} {self._agent.get_location().y}"
+        #     self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(2, 2)]), message))
 
         # Retrieve the current state of the world.
         world = self.get_world()
@@ -103,9 +163,34 @@ class ExampleAgent(Brain):
         if current_cell is None:
             self.send_and_end_turn(MOVE(Direction.CENTER))
             return
+        
+        # IDEA ON HOW TO HANDLE SLEEP, ALSO NEEDS TO CALC HOW MUCH SLEEP IS NEEDED AT SOME POINT ETC.
+        #------------------------------------------------
+        # if self._agent.get_agent_id().id in self._needs_sleep and self._needs_sleep[self._agent.get_agent_id().id] == True and current_cell.is_charging_cell():
+        #     # If the agent needs to sleep and is at a charging cell, send a command to charge and end the turn.
+        #     self.send_and_end_turn(SLEEP())
+        #     self._needs_sleep[self._agent.get_agent_id().id] = False
+        #     return
+        #------------------------------------------------
 
+      
         # Get the top layer at the agent’s current location.
         top_layer = current_cell.get_top_layer()
+
+        # Here could determine if there is rubble above survivior attempts, it, if needs help makes call for help,
+        # and sets itself to perform team dig.
+        #---------------------------------
+        # if isinstance(top_layer, Rubble):
+        #     if team dig: 
+        #         check if other agent is there yet, if not, wait, 
+        #     elif can clear rubble 
+        #         if can clear the rubble do it yourself 
+        #     elif cant clear rubble 
+        #         call for assistance
+        #         set team dig to true
+        #---------------------------------
+
+
 
         # If a survivor is present, save it and end the turn.
         if isinstance(top_layer, Survivor):
@@ -182,3 +267,20 @@ class ExampleAgent(Brain):
 
     def chebyshev_distance(self, location1, location2):
         return max(abs(location1.x - location2.x), abs(location1.y - location2.y))
+
+    def get_nearest_charging_station(self, world, current_location):
+        # Find the nearest charging station from the current location
+        min_distance = float('inf')
+        charging_cell = None
+        for row in world.get_world_grid():
+            for cell in row:
+                if cell.is_charging_cell():
+                    distance_to_cell = current_location.distance_to(cell.location)
+                    self._agent.log(f"charging celllll")
+                    if distance_to_cell < min_distance:
+                        min_distance = distance_to_cell
+                        charging_cell = cell
+        if charging_cell is None:
+                    return None
+        else:
+            return charging_cell.location
