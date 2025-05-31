@@ -39,9 +39,10 @@ class ExampleAgent(Brain):
         self._agent_locations: dict[int, Location] = {}
         self._current_goal: Location | None = None
         # Could change the dict from a bool to an int to see how many turns an agent needs to sleep
-        self._needs_sleep: dict[int, bool] = {}
-        # Also can idea to keep track of which agents are performing team dig
-        self._perform_team_dig: dict[int, bool] = {}
+        self._needs_sleep: bool = False
+        # An idea for how to handle team dig, if an agent is performing a team dig, it will be set to True
+        self._perform_team_dig = False
+ 
 
     @override
     def handle_send_message_result(self, smr: SEND_MESSAGE_RESULT) -> None:
@@ -54,7 +55,7 @@ class ExampleAgent(Brain):
         msg_list = smr.msg.split()
 
         # Set initial locations of agents
-        if msg_list[0] == "ROUNDONE":
+        if msg_list[0] == "UPDATE_LOCATION":
             # Extract the agent ID from the message
             agent_id = int(msg_list[1])
             # Extract the location from the rest of the message
@@ -66,7 +67,7 @@ class ExampleAgent(Brain):
             # Store the agent's current location in the agent_locations list
             self._agent_locations[agent_id] = location
 
-            self._agent.log(f"Agent {agent_id} is at location: {location}, and it's round 1 \n\n\n")
+            self._agent.log(f"Agent {agent_id} is at location: {location} \n\n\n")
 
 
 
@@ -96,7 +97,7 @@ class ExampleAgent(Brain):
 
                 self._current_goal = help_location
 
-                self._perform_team_dig[self._agent.get_agent_id().id] = True
+                self._perform_team_dig = True
 
                 self._agent.log(f"Agent {self._agent.get_agent_id().id} is helping {agent_id}\n\n")
             
@@ -141,7 +142,7 @@ class ExampleAgent(Brain):
 
         if self._agent.get_round_number() == 1:
             # Set spawn location
-            message = f"ROUNDONE {self._agent.get_agent_id().id} {self._agent.get_location().x} {self._agent.get_location().y}"
+            message = f"UPDATE_LOCATION {self._agent.get_agent_id().id} {self._agent.get_location().x} {self._agent.get_location().y}"
             self._agent.send(SEND_MESSAGE(AgentIDList(), message))
 
         # Putting in a specific agent ID will send to that agent only (e.g. sending information to a group leader).
