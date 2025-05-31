@@ -36,7 +36,7 @@ class ExampleAgent(Brain):
         # Some potentially useful suggestions:
         self._locs_with_survs_and_amount: dict[Location, int] = {}
         self._visited_locations: set[Location] = set()
-        self._agent_locations: list[Location | None] = [None] * self.NUM_AGENTS
+        self._agent_locations: dict[int, Location] = {}
         self._current_goal: Location | None = None
 
     @override
@@ -47,6 +47,10 @@ class ExampleAgent(Brain):
 
         self._agent.log(f"SEND_MESSAGE_RESULT: {smr}")
 
+        # Keeps dictionary of agents current locations (key value pairs of AgentID and Location)
+
+        # Keeps dictionary of agents current goals (key value pairs of AgentID and Goal)
+
         # Below is an example of how you could structure your message handling.
         # For this approach, your message consists of a message type string followed by numeric information (e.g. coordinates)
         # Different parts of the message are split by spaces so we can easily separate them
@@ -55,6 +59,23 @@ class ExampleAgent(Brain):
 
         # We can start by splitting the message components into a list of strings based on spaces
         msg_list = smr.msg.split()
+
+        # Set initial locations of agents
+        if msg_list[0] == "ROUNDONE":
+            # Extract the agent ID from the message
+            agent_id = int(msg_list[1])
+            # Extract the location from the rest of the message
+            location_x = int(msg_list[2])
+            location_y = int(msg_list[3])
+            # Create a Location object from the extracted coordinates.
+            location = create_location(location_x, location_y)
+
+            # Store the agent's current location in the agent_locations list
+            self._agent_locations[agent_id] = location
+
+            self._agent.log(f"Agent {agent_id} is at location: {location}, and it's round 1 \n\n\n")
+
+
 
         if msg_list[0] == "MOVE":
             # Extract the location from the rest of the message
@@ -71,6 +92,12 @@ class ExampleAgent(Brain):
 
         # you can add cases for other types of messages here
 
+        # if msg_list[0] == "HELP":
+
+        
+
+        # if msg_list[0] == "CHARGE":
+
         else:
             # A message was sent that doesn't match any of our known formats
             self._agent.log(f"Unknown message format: {smr.msg}")
@@ -83,13 +110,18 @@ class ExampleAgent(Brain):
 
         # Using AgentIDList() will send the message to all agents in your group
         # Useful for broadcasting information, such as about the world state (e.g. to tell people a survivor was saved) or needing help with a task (e.g. need another agent to help dig this rubble)).
-        self._agent.send(SEND_MESSAGE(AgentIDList(), f"Hello from agent {self._agent.get_agent_id().id}!"))
+        # self._agent.send(SEND_MESSAGE(AgentIDList(), f"Hello from agent {self._agent.get_agent_id().id}!"))
+
+        if self._agent.get_round_number() == 1:
+            # Set spawn location
+            message = f"ROUNDONE {self._agent.get_agent_id().id} {self._agent.get_location().x} {self._agent.get_location().y}"
+            self._agent.send(SEND_MESSAGE(AgentIDList(), message))
 
         # Putting in a specific agent ID will send to that agent only (e.g. sending information to a group leader).
         # Here we are telling agent 2 to move to our current location if we are the leader (ID = 1)
-        if self._agent.get_agent_id().id == 1:
-            message = f"MOVE {self._agent.get_location().x} {self._agent.get_location().y}"
-            self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(2, 2)]), message))
+        # if self._agent.get_agent_id().id == 1:
+        #     message = f"MOVE {self._agent.get_location().x} {self._agent.get_location().y}"
+        #     self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(2, 2)]), message))
 
         # Retrieve the current state of the world.
         world = self.get_world()
