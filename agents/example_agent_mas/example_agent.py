@@ -1,3 +1,4 @@
+import math
 from typing import override
 
 
@@ -20,6 +21,7 @@ from aegis import (
     Location,
     create_location, SLEEP,
 )
+from aegis.common.world.agent import Agent
 from mas.agent import BaseAgent, Brain, AgentController
 import heapq
 
@@ -54,120 +56,83 @@ class ExampleAgent(Brain):
         msg_list = smr.msg.split()
         world = self.get_world()
 
-        if self._agent.get_agent_id().id == 1:
-            # For leader
+        if msg_list[0] == "STATUS":
+            location_x = int(msg_list[1])
+            location_y = int(msg_list[2])
+            energy_level = int(msg_list[3])
+            location = create_location(location_x, location_y)
+            self._agent_locations[smr.from_agent_id.id - 1] = location
 
-            if msg_list[0] == "STATUS":
-                location_x = int(msg_list[1])
-                location_y = int(msg_list[2])
-                energy_level = int(msg_list[3])
-                location = create_location(location_x, location_y)
-                self._agent_locations[smr.from_agent_id.id - 1] = location
+        elif msg_list[0] == "SAVED":
+            location_x = int(msg_list[1])
+            location_y = int(msg_list[2])
+            energy_level = int(msg_list[3])
+            location = create_location(location_x, location_y)
 
+            self._agent_locations[smr.from_agent_id.id - 1] = location
+            self._locs_with_survs_and_amount[location] = 0
 
-            # For Leader
-            elif msg_list[0] == "SAVED":
-                location_x = int(msg_list[1])
-                location_y = int(msg_list[2])
-                energy_level = int(msg_list[3])
-                location = create_location(location_x, location_y)
-                self._agent_locations[smr.from_agent_id.id - 1] = location
+        elif msg_list[0] == "HELP":
+            location_x = int(msg_list[1])
+            location_y = int(msg_list[2])
+            agents_required = int(msg_list[3])
+            energy_required = int(msg_list[4])
 
+            location = create_location(location_x, location_y)
+            self._agent_locations[smr.from_agent_id.id - 1] = location
+            agents_present = []
 
-                if smr.from_agent_id.id in self._agent_tasks:
-                    del self._agent_tasks[smr.from_agent_id.id]
-                    cell = world.get_cell_at(location)
-                    print(f"Before: {self._locs_with_survs_and_amount}")
-                    if cell.has_survivors:
-                        self._locs_with_survs_and_amount[location] = 1
-                        print(f"After: {self._locs_with_survs_and_amount}")
-                    else:
-                        self._locs_with_survs_and_amount[location] = 0
-                        print(f"After: {self._locs_with_survs_and_amount}")
+            for agent_id in range(1, self.NUM_AGENTS+1):
+                agent_location = self._agent_locations[agent_id-1]
+                if agent_location == location:
+                    agents_present.append(agent_id)
 
-            elif msg_list[0] == "HELP":
-                location_x = int(msg_list[1])
-                location_y = int(msg_list[2])
-                agents_required = int(msg_list[3])
-                energy_required = int(msg_list[4])
-                agents_present = 0
-                location = create_location(location_x, location_y)
-                self._agent_locations[smr.from_agent_id.id - 1] = location
+            if len(agents_present) < agents_required:
+                additional_agents_required = agents_required - len(agents_present)
 
-                for agent_id in range(1, self.NUM_AGENTS+1):
-                    agent_location = self._agent_locations[agent_id - 1]
-                    if agent_location == location:
-                        agents_present += 1
+                # Calculates the agents already sent to this location
+                for agent_id in self._agent_tasks.keys():
+                    grid_location = self._agent_tasks[agent_id]
+                    if grid_location == location and smr.from_agent_id.id != agent_id:
+                        additional_agents_required -= 1
 
-                print(f"Agents Present: {agents_present}")
+                idle_agents = []
+                for agent_id in range(2, self.NUM_AGENTS+1):
+                    if agent_id not in self._agent_tasks and agent_id != smr.from_agent_id.id:
+                        idle_agents.append(agent_id)
 
-                if agents_required == agents_present:
-                    message = "DIG"
+                for i in range(len(idle_agents)):
+                    minimal_distance = float("inf")
+                    agent_sent = None
 
-                    for agent_id in range(1, self.NUM_AGENTS+1):
+                    if additional_agents_required == 0:
+                        continue
+
+                    for agent_id in idle_agents:
                         agent_location = self._agent_locations[agent_id - 1]
-                        if agent_location == location:
-                            self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_id,1)]), message))
+                        distance = self.distance_to(agent_location, location)
 
-                else:
-                    add_agents_required = agents_required - agents_present
+                        if minimal_distance > distance:
+                            minimal_distance = distance
+                            agent_sent = agent_id
 
-                    for agents_sent in self._agent_tasks.keys():
-                        goal_location = self._agent_tasks[agents_sent]
-                        if goal_location == location and agents_sent != smr.from_agent_id.id:
-                             add_agents_required -= 1
+                    if agent_sent:
+                        message = f"MOVE {location.x} {location.y}"
+                        self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_sent,1)]), message))
+                        self._agent_tasks[agent_sent] = location
+                        idle_agents.remove(agent_sent)
+                        additional_agents_required -= 1
+                        print(f"Sent {agent_sent} to {location} for help")
 
-                    print(f"Agents Required: {agents_required}")
-                    print(f"Additional Agents needed :{add_agents_required}")
-                    idle_agents = []
-
-                    for agent_id in range(1, self.NUM_AGENTS + 1):
-                        if agent_id not in self._agent_tasks and agent_id != 1:
-                            idle_agents.append(agent_id)
-
-                    for i in range(len(idle_agents)):
-                        minimal_distance = float("inf")
-                        agent_sent = None
-
-                        if add_agents_required == 0:
-                            continue
-
-                        for agent_id in idle_agents:
-                            agent_location = self._agent_locations[agent_id - 1]
-                            distance = agent_location.distance_to(location)
-
-                            if distance < minimal_distance and self.a_star_path(agent_location, location) != Direction.CENTER:
-                                minimal_distance = distance
-                                agent_sent = agent_id
-
-                        if agent_sent:
-                            message = f"MOVE {location_x} {location_y}"
-                            self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_sent, 1)]), message))
-                            self._agent_tasks[agent_sent] = location
-                            idle_agents.remove(agent_sent)
-                            add_agents_required -= 1
-                            print(f"Sent {agent_sent} to {location}")
-
-            else:
-                # A message was sent that doesn't match any of our known formats
-                self._agent.log(f"Unknown message format: {smr.msg}")
+        elif msg_list[0] == "MOVE":
+            location_x = int(msg_list[1])
+            location_y = int(msg_list[2])
+            location = create_location(location_x, location_y)
+            self._current_goal = location
 
         else:
-            # For Followers
-            if msg_list[0] == "MOVE":
-                location_x = int(msg_list[1])
-                location_y = int(msg_list[2])
-                location = create_location(location_x, location_y)
-
-                self._current_goal = location
-
-            elif msg_list[0] == "DIG":
-                self._team_dig = True
-
-            else:
-                # A message was sent that doesn't match any of our known formats
-                self._agent.log(f"Unknown message format: {smr.msg}")
-
+            # A message was sent that doesn't match any of our known formats
+            self._agent.log(f"Unknown message format: {smr.msg}")
 
     @override
     def think(self) -> None:
@@ -187,92 +152,188 @@ class ExampleAgent(Brain):
             self.send_and_end_turn(MOVE(Direction.CENTER))
             return None
 
-        if self._agent.get_agent_id().id == 1:
+        if self._agent.get_round_number() == 1:
 
-            if self._agent.get_round_number() == 1:
-                for row in range(world.width):
-                    for col in range(world.height):
-                        location = create_location(row, col)
-                        cell = world.get_cell_at(location)
+            for row in range(world.width):
+                for col in range(world.height):
+                    grid_location = create_location(row, col)
+                    grid_cell = world.get_cell_at(grid_location)
 
-                        if cell.has_survivors:
-                            self._locs_with_survs_and_amount[location] = 1
-                print(self._locs_with_survs_and_amount)
+                    if grid_cell.has_survivors:
+                        self._locs_with_survs_and_amount[grid_location] = 1
+
+            message = f"STATUS {current_location.x} {current_location.y} {self._agent.get_energy_level()}"
+            self._agent.send(SEND_MESSAGE(AgentIDList(), message))
+
+            if self._agent.get_agent_id().id == 1:
                 return self.send_and_end_turn(MOVE(Direction.CENTER))
 
-            idle_agents = []
+        if self._agent.get_agent_id().id == 1:
 
-            print(f"Tasks available on round {self._agent.get_round_number()} are {self._locs_with_survs_and_amount}")
+            self._agent_tasks.clear()
 
-            for agent_id in range(1, self.NUM_AGENTS+1):
-                if agent_id not in self._agent_tasks and agent_id != 1:
-                    idle_agents.append(agent_id)
+            if self._locs_with_survs_and_amount:
 
-            if self._locs_with_survs_and_amount and idle_agents:
+                tasks = []
+                occupied_agents = []
+                task_taken = []
 
-                for agent_id in idle_agents:
-                    minimal_distance = float("inf")
-                    next_goal = None
-                    agent_sent = None
+                for agent_id in range(2, self.NUM_AGENTS+1):
                     for goal in self._locs_with_survs_and_amount.keys():
-                        number_of_survs = self._locs_with_survs_and_amount[goal]
+                        num_of_survs = self._locs_with_survs_and_amount[goal]
+                        agent_location = self._agent_locations[agent_id-1]
+                        is_reachable,_ = self.a_star_path(agent_location, goal)
 
-                        if number_of_survs == 0 or goal in self._agent_tasks.values():
+                        if num_of_survs == 0 or goal in self._agent_tasks.values():
                             continue
 
-                        if self._agent_locations[agent_id - 1].distance_to(goal) < minimal_distance and self.a_star_path(self._agent_locations[agent_id - 1], goal) != None:
-                            agent_sent = agent_id
-                            minimal_distance = self._agent_locations[agent_id - 1].distance_to(goal)
-                            next_goal = goal
+                        if is_reachable:
+                            distance = self.distance_to(agent_location, goal)
+                            heapq.heappush(tasks, (distance, agent_id, goal))
 
-
-                    if next_goal and agent_sent:
-                        message = f"MOVE {next_goal.x} {next_goal.y}"
-                        self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_sent,1)]), message))
-                        self._agent_tasks[agent_id] = next_goal
-                        print(f"Sent {agent_sent} to {next_goal}")
+                while tasks:
+                    distance, agent_id, goal = heapq.heappop(tasks)
+                    if agent_id not in occupied_agents and goal not in task_taken:
+                        message = f"MOVE {goal.x} {goal.y}"
+                        self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_id, 1)]), message))
+                        self._agent_tasks[agent_id] = goal
+                        occupied_agents.append(agent_id)
+                        task_taken.append(goal)
+                        print(f"Sent {agent_id} to {goal}")
 
             return self.send_and_end_turn(MOVE(Direction.CENTER))
 
         else:
-
             message = f"STATUS {current_location.x} {current_location.y} {self._agent.get_energy_level()}"
-            self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(1,1)]), message))
+            self._agent.send(SEND_MESSAGE(AgentIDList(), message))
 
-            if self._current_goal:
-                if self._agent.get_location() == self._current_goal:
-                    top_layer = current_cell.get_top_layer()
-                    if isinstance(top_layer, Survivor):
-                        message = f"SAVED {current_location.x} {current_location.y} {self._agent.get_energy_level()}"
-                        self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(1,1)]), message))
-                        print(f"Agent {self._agent.get_agent_id().id} Finished task {self._current_goal}")
-                        self._current_goal = None
-                        return self.send_and_end_turn(SAVE_SURV())
+            if self.get_cheapest_survivor(world, current_location) is not None:
 
-                    elif isinstance(top_layer, Rubble):
-                        agents_required = top_layer.remove_agents
-                        energy_required = top_layer.remove_energy
+                _, energy_cost = self.a_star_path(current_location, self.get_cheapest_survivor(world, current_location))
+                print(f"Current Energy: {self._agent.get_energy_level()}")
+                print(f"Energy Cost: {energy_cost}")
 
-                        if agents_required > 1:
-                            if self._team_dig:
-                                self._team_dig = False
-                                return self.send_and_end_turn(TEAM_DIG())
-                            else:
-                                message = f"HELP {current_location.x} {current_location.y} {agents_required} {energy_required}"
-                                self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(1, 1)]), message))
-                                return self.send_and_end_turn(MOVE(Direction.CENTER))
+                if self._agent.get_energy_level() < energy_cost:
+                    if current_cell.is_charging_cell():
+                        return self.send_and_end_turn(SLEEP())
+                    else:
+                        charging_cell = self.get_nearest_charging_cell(world, current_location)
+                        if charging_cell is not None:
+                            next_direction,_ = self.a_star_path(current_location, charging_cell)
+                            return self.send_and_end_turn(MOVE(next_direction))
 
-                        else:
+            if self._visited_locations:
+                previous_location = self._visited_locations.pop()
+                previous_cell = world.get_cell_at(previous_location)
+                if not previous_cell.has_survivors:
+                    message = f"SAVED {previous_location.x} {previous_location.y} {self._agent.get_energy_level()}"
+                    self._agent.send(SEND_MESSAGE(AgentIDList(), message))
+
+            print(f"Agent {self._agent.get_agent_id().id} has task {self._current_goal}")
+
+            if current_cell.has_survivors:
+                top_layer = current_cell.get_top_layer()
+
+                if isinstance(top_layer, Rubble):
+                    agents_required = top_layer.remove_agents
+                    energy_required = top_layer.remove_energy
+                    agents_present = current_cell.agent_id_list.size()
+
+                    if agents_required > 1:
+                        if agents_present >= agents_required:
                             return self.send_and_end_turn(TEAM_DIG())
 
-                    elif current_cell.is_charging_cell():
-                        return self.send_and_end_turn(SLEEP())
+                    else:
+                        return self.send_and_end_turn(TEAM_DIG())
 
+            if self._current_goal:
+                if world.get_cell_at(self._current_goal).has_survivors or world.get_cell_at(self._current_goal).is_charging_cell():
+
+                    if current_location == self._current_goal:
+                        top_layer = current_cell.get_top_layer()
+
+                        if isinstance(top_layer, Survivor):
+                            self._visited_locations.add(current_location)
+                            return self.send_and_end_turn(SAVE_SURV())
+
+                        elif isinstance(top_layer, Rubble):
+                            agents_required = top_layer.remove_agents
+                            energy_required = top_layer.remove_energy
+                            agents_present = current_cell.agent_id_list.size()
+
+                            if agents_required > 1:
+
+                                if agents_present >= agents_required:
+                                    return self.send_and_end_turn(TEAM_DIG())
+
+                                else:
+                                    message = f"HELP {current_location.x} {current_location.y} {agents_required} {energy_required}"
+                                    self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(1, 1)]), message))
+                                    return self.send_and_end_turn(MOVE(Direction.CENTER))
+
+                            else:
+                                return self.send_and_end_turn(TEAM_DIG())
+
+                        elif current_cell.is_charging_cell():
+                            return self.send_and_end_turn(SLEEP())
+
+                    else:
+
+                        if self.get_cheapest_survivor(world, current_location) is not None:
+                            _, energy_cost = self.a_star_path(current_location, self.get_cheapest_survivor(world, current_location))
+
+                            if self._agent.get_energy_level() < energy_cost:
+                                charging_cell = self.get_nearest_charging_cell(world, current_location)
+                                if charging_cell:
+                                    next_direction,_ = self.a_star_path(current_location, charging_cell)
+                                    return self.send_and_end_turn(MOVE(next_direction))
+                                else:
+                                    next_direction,_ = self.a_star_path(current_location, self._current_goal)
+                                    return self.send_and_end_turn(MOVE(next_direction))
+
+                        next_direction,_ = self.a_star_path(current_location, self._current_goal)
+                        return self.send_and_end_turn(MOVE(next_direction))
                 else:
-                    next_direction = self.a_star_path(current_location, self._current_goal)
-                    return self.send_and_end_turn(MOVE(next_direction))
+
+                    tasks = []
+                    occupied_agents = []
+                    task_taken = []
+
+                    for goal in self._locs_with_survs_and_amount.keys():
+                        num_of_survs = self._locs_with_survs_and_amount[goal]
+                        is_reachable,_ = self.a_star_path(current_location, goal)
+                        goal_cell = world.get_cell_at(goal)
+
+                        if num_of_survs == 0 or goal in self._agent_tasks.values() or not goal_cell.has_survivors:
+                            continue
+
+                        if is_reachable:
+                            distance = self.distance_to(current_location, goal)
+                            heapq.heappush(tasks, (distance, self._agent.get_agent_id().id, goal))
+
+                    while tasks:
+                        distance, agent_id, goal = heapq.heappop(tasks)
+                        if agent_id not in occupied_agents and goal not in task_taken:
+                            message = f"MOVE {goal.x} {goal.y}"
+                            self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_id, 1)]), message))
+                            self._agent_tasks[agent_id] = goal
+                            occupied_agents.append(agent_id)
+                            task_taken.append(goal)
+                            self._current_goal = goal
+                            print(f"Reassigned {agent_id} to {goal}")
+
+                    if self._current_goal:
+                        next_direction,_ = self.a_star_path(current_location, self._current_goal)
+                        return self.send_and_end_turn(MOVE(next_direction))
+                    else:
+                        return self.send_and_end_turn(MOVE(Direction.CENTER))
+
+            else:
+
+                return self.send_and_end_turn(MOVE(Direction.CENTER))
 
         return self.send_and_end_turn(MOVE(Direction.CENTER))
+
 
     # Additional logic can be added here (or anywhere), such as choosing which direction to move to based on lots of different factors!
         # You can make decisions using data you have learned through messages and stored in your data structures above
@@ -287,10 +348,10 @@ class ExampleAgent(Brain):
         self._agent.send(command)
         self._agent.send(END_TURN())
 
-    def a_star_path(self, start_location: Location, goal_location: Location) -> Direction:
+    def a_star_path(self, start_location: Location, goal_location: Location) -> tuple:
 
         if start_location == goal_location:
-            return Direction.CENTER
+            return (Direction.CENTER, 0)
 
         to_visit =  []
         world = self.get_world()
@@ -306,7 +367,6 @@ class ExampleAgent(Brain):
             current_distance = next_cell_details[0] - self.chebyshev_distance(next_location, goal_location)
             next_cell = world.get_cell_at(next_location)
 
-
             if visited[next_location.x][next_location.y]:
                 continue
 
@@ -314,9 +374,9 @@ class ExampleAgent(Brain):
 
             if next_location == goal_location:
                 if len(next_path) > 1:
-                    return start_location.direction_to(next_path[1])
+                    return (start_location.direction_to(next_path[1]), current_distance + world.get_cell_at(start_location).move_cost)
                 else:
-                    return Direction.CENTER
+                    return (Direction.CENTER, current_distance + world.get_cell_at(start_location).move_cost)
 
             for direction in Direction:
 
@@ -335,9 +395,54 @@ class ExampleAgent(Brain):
                     move_cost = world.get_cell_at(neighbour_location).move_cost
 
                     heapq.heappush(to_visit, (current_distance + heuristic + move_cost, next_path[:] + [neighbour_location]))
-                    self._visited_locations.add(neighbour_location)
 
-        return None
+        return (None, 0)
 
     def chebyshev_distance(self, location1, location2):
-        return abs(location1.x - location2.x)  + abs(location1.y - location2.y)
+        return max(abs(location1.x - location2.x), abs(location1.y - location2.y))
+
+    def distance_to(self, start_location: Location, goal_location) -> int:
+        return max(abs(start_location.x - goal_location.x), abs(start_location.y - goal_location.y))
+
+    def get_nearest_charging_cell(self, world: World, current_location: Location) -> Location:
+        min_distance = float("inf")
+        charging_cell = None
+
+        for row in range(world.height):
+            for col in range(world.width):
+                cell = world.get_cell_at(create_location(row, col))
+                if cell.is_charging_cell():
+                    distance_to_cell = self.distance_to(current_location, current_location)
+                    if distance_to_cell < min_distance:
+                        min_distance = distance_to_cell
+                        charging_cell = cell
+
+        if charging_cell is None:
+            return None
+
+        return charging_cell.location
+
+    def get_cheapest_survivor (self, world: World, current_location: Location) -> Location:
+
+        tasks = []
+        occupied_agents = []
+        task_taken = []
+
+        for goal in self._locs_with_survs_and_amount.keys():
+            num_of_survs = self._locs_with_survs_and_amount[goal]
+            is_reachable = self.a_star_path(current_location, goal)
+            goal_cell = world.get_cell_at(goal)
+
+            if num_of_survs == 0 or goal in self._agent_tasks.values() or not goal_cell.has_survivors:
+                continue
+
+            if is_reachable:
+                distance = self.distance_to(current_location, goal)
+                heapq.heappush(tasks, (distance, self._agent.get_agent_id().id, goal))
+
+        while tasks:
+            distance, agent_id, goal = heapq.heappop(tasks)
+            if agent_id not in occupied_agents and goal not in task_taken:
+                return goal
+
+        return None
