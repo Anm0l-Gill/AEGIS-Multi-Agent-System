@@ -45,6 +45,8 @@ class ExampleAgent(Brain):
         self._current_goal: Location | None = None
         self._team_dig = False
 
+        self._leader_id = 1
+        self._heard_from_leader = False
 
     @override
     def handle_send_message_result(self, smr: SEND_MESSAGE_RESULT) -> None:
@@ -130,6 +132,43 @@ class ExampleAgent(Brain):
             location = create_location(location_x, location_y)
             self._current_goal = location
 
+        elif msg_list[0] == "STATUS_UPDATE":
+
+            self._heard_from_leader = True
+
+            parts = smr.msg.split("|")
+            self._leader_id = int(parts[1])
+
+            # TASKS section
+            tasks = parts[2].strip()
+            self._agent_tasks.clear()
+            if tasks:
+                for pair in tasks.split(";"):
+                    agent_id_str, loc_str = pair.split(":")
+                    x, y = map(int, loc_str.split(","))
+                    self._agent_tasks[int(agent_id_str)] = create_location(x, y)
+
+            # SURVS section
+            survs = parts[3].strip()
+            self._locs_with_survs_and_amount.clear()
+            if survs:
+                for entry in survs.split(";"):
+                    loc_str, count_str = entry.split(":")
+                    x, y = map(int, loc_str.split(","))
+                    self._locs_with_survs_and_amount[create_location(x, y)] = int(count_str)
+
+            # LOCS section
+            locs = parts[4].strip()
+            for entry in locs.split(";"):
+                agent_id_str, loc_str = entry.split(":")
+                agent_id = int(agent_id_str)
+
+                if loc_str == "None":
+                    self._agent_locations[agent_id] = None
+                else:
+                    x, y = map(int, loc_str.split(","))
+                    self._agent_locations[agent_id] = create_location(x, y)
+
         else:
             # A message was sent that doesn't match any of our known formats
             self._agent.log(f"Unknown message format: {smr.msg}")
@@ -147,10 +186,17 @@ class ExampleAgent(Brain):
         # Fetch the cell at the agent’s current location. If the location is outside the world’s bounds,
         # return a default move action and end the turn.
         current_location = self._agent.get_location()
+        self._agent_locations[self._agent.get_agent_id().id - 1] = current_location
         current_cell = world.get_cell_at(current_location)
         if current_cell is None:
             self.send_and_end_turn(MOVE(Direction.CENTER))
             return None
+
+        if self._agent.get_round_number() > 1 and self._agent.get_agent_id().id != self._leader_id:
+            if not self._heard_from_leader:
+                print(f"Leader {self._leader_id} unresponsive.")
+                self._leader_id += 1
+                print(f"Agent {self._leader_id} taking over.")
 
         if self._agent.get_round_number() == 1:
 
@@ -165,10 +211,10 @@ class ExampleAgent(Brain):
             message = f"STATUS {current_location.x} {current_location.y} {self._agent.get_energy_level()}"
             self._agent.send(SEND_MESSAGE(AgentIDList(), message))
 
-            if self._agent.get_agent_id().id == 1:
+            if self._agent.get_agent_id().id == self._leader_id:
                 return self.send_and_end_turn(MOVE(Direction.CENTER))
 
-        if self._agent.get_agent_id().id == 1:
+        if self._agent.get_agent_id().id == self._leader_id:
 
             self._agent_tasks.clear()
 
@@ -268,7 +314,7 @@ class ExampleAgent(Brain):
 
                                 else:
                                     message = f"HELP {current_location.x} {current_location.y} {agents_required} {energy_required}"
-                                    self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(1, 1)]), message))
+                                    self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(self._leader_id, 1)]), message))
                                     return self.send_and_end_turn(MOVE(Direction.CENTER))
 
                             else:
@@ -343,6 +389,15 @@ class ExampleAgent(Brain):
         # Default action: Move the agent north if no other specific conditions are met. (you probably never want your code to reach here)
 
     def send_and_end_turn(self, command: AgentCommand):
+
+        if self._agent.get_agent_id().id == self._leader_id:
+            game_state_message = self.encode_game_state()
+            for agent_id in range(1, self.NUM_AGENTS + 1):
+                if agent_id != self._agent.get_agent_id().id:
+                    self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_id, 1)]), game_state_message))
+
+        self._heard_from_leader = False
+
         """Send a command and end your turn."""
         self._agent.log(f"SENDING {command}")
         self._agent.send(command)
@@ -446,3 +501,28 @@ class ExampleAgent(Brain):
                 return goal
 
         return None
+
+    def encode_game_state(self) -> str:
+
+        tasks = ""
+        for agent_id, location in self._agent_tasks.items():
+            tasks += f"{agent_id}:{location.x},{location.y};"
+        if tasks.endswith(";"):
+            tasks = tasks[:-1]
+
+        survs = ""
+        for loc, count in self._locs_with_survs_and_amount.items():
+            survs += f"{loc.x},{loc.y}:{count};"
+        if survs.endswith(";"):
+            survs = survs[:-1]
+
+        locs = ""
+        for i, loc in enumerate(self._agent_locations):
+            if loc:
+                locs += f"{i}:{loc.x},{loc.y};"
+            else:
+                locs += f"{i}:None;"
+        if locs.endswith(";"):
+            locs = locs[:-1]
+
+        return f"STATUS_UPDATE |{self._leader_id}|{tasks}|{survs}|{locs}"
