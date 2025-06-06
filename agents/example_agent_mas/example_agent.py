@@ -61,48 +61,51 @@ class ExampleAgent(Brain):
         # Figure out some way to identify what the message is about/what info it contains, and process it accordingly.
         # smr.msg stores the string containing the message
 
-        # Splits given message by each space
+        #splits given message by each space
         self._agent.log(f"SEND_MESSAGE_RESULT: {smr}")
         msg_list = smr.msg.split()
         world = self.get_world()
 
-        # If a status message is sent, then the rest of the message will be parsed, information such as agent location and whether an agent is alive will be learned.
+        #If a status message is sent, then the rest of the message will be parsed, infomation such as agent location and whether an agent is alive will be learned.
         if msg_list[0] == "STATUS":
             location_x = int(msg_list[1])
             location_y = int(msg_list[2])
             energy_level = int(msg_list[3])
             location = create_location(location_x, location_y)
-            self._agent_locations[smr.from_agent_id.id - 1] = location
-            self._alive_agents[smr.from_agent_id.id - 1] = True
+            self._agent_locations[smr.from_agent_id.id - 1] = location # Agents current location is updated
+            self._alive_agents[smr.from_agent_id.id - 1] = True #Once Status message is recieved, the agent will be set as alive
 
+        #If a saved message is sent, then the rest of the message will be parsed. Message will delete the location of survivors as the survivor has been saved.
         elif msg_list[0] == "SAVED":
             location_x = int(msg_list[1])
             location_y = int(msg_list[2])
             energy_level = int(msg_list[3])
             location = create_location(location_x, location_y)
+            self._agent_locations[smr.from_agent_id.id - 1] = location # Agents current location is updated
+            self._locs_with_survs_and_amount[location] = 0 #Survivor location is removed, once the survivor is saved and the saved message is sent
 
-            self._agent_locations[smr.from_agent_id.id - 1] = location
-            self._locs_with_survs_and_amount[location] = 0
-
+        #If a help message is sent, then the rest of the message will be parsed. This will inform the rest that help is needed inorder to dig rubble with more than 1 agent requirement.
+        #Information such as location of help, number of agents needed and sent will be utilized to assign help
         elif msg_list[0] == "HELP":
             location_x = int(msg_list[1])
             location_y = int(msg_list[2])
             agents_required = int(msg_list[3])
             energy_required = int(msg_list[4])
-
             location = create_location(location_x, location_y)
-            self._agent_locations[smr.from_agent_id.id - 1] = location
-            agents_present = []
+            self._agent_locations[smr.from_agent_id.id - 1] = location # Agents current location is updated
+            agents_present = [] #list to hold agents that are present for help, during sitituons like rubble digging
 
+            #Gets all agent current location and if there current location is on the rubble or goal location, then that agent is added to the agent present list
             for agent_id in range(1, self.NUM_AGENTS+1):
                 agent_location = self._agent_locations[agent_id-1]
                 if agent_location == location:
                     agents_present.append(agent_id)
 
+            #if agents present are less than the agents required to clear the issue, then it is calculated how many more agents are required
             if len(agents_present) < agents_required:
                 additional_agents_required = agents_required - len(agents_present)
 
-                # Calculates the agents already sent to this location
+                # Calculates the agents already sent to this location, this will be subtracted with the additional agents required
                 for agent_id in self._agent_tasks.keys():
                     grid_location = self._agent_tasks[agent_id]
                     if grid_location == location and smr.from_agent_id.id != agent_id:
@@ -111,42 +114,46 @@ class ExampleAgent(Brain):
                 idle_agents = []
                 for agent_id in range(1, self.NUM_AGENTS+1):
 
-                    if not self._alive_agents[agent_id-1]:
+                    if not self._alive_agents[agent_id-1]: #skips dead agents
                         continue
 
-
-                    if agent_id != smr.from_agent_id.id:
+                    if agent_id != smr.from_agent_id.id: 
                         idle_agents.append(agent_id)
 
+                #Assign the closest idle agents to the help location.
                 for i in range(len(idle_agents)):
                     minimal_distance = float("inf")
                     agent_sent = None
 
-                    if additional_agents_required == 0:
+                    if additional_agents_required == 0: #if no more agents are required for location, this loop is skipped
                         continue
 
-                    for agent_id in idle_agents:
+                    #All agents are checked whether they are idle, checks there distance to the help location, and then whoever is closest is the agent id choosen to be sent            
+                    for agent_id in idle_agents: 
                         agent_location = self._agent_locations[agent_id - 1]
                         distance = self.distance_to(agent_location, location)
 
-                        if minimal_distance > distance:
-                            minimal_distance = distance
+                        if minimal_distance > distance: 
+                            minimal_distance = distance 
                             agent_sent = agent_id
 
+                    # Sends the agent to the help location by sending a move message, removes the agent sent from idle agents and decreasing the agents required for rubble by 1.
                     if agent_sent:
                         message = f"MOVE {location.x} {location.y}"
                         self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_sent,1)]), message))
                         self._help_agents[agent_sent] = location
-                        idle_agents.remove(agent_sent)
+                        idle_agents.remove(agent_sent) 
                         additional_agents_required -= 1
                         print(f"Sent {agent_sent} to {location} for help")
 
+        #If a move message is sent, then the rest of the message will be parsed. Information will be given to set a goal location to move towards.
         elif msg_list[0] == "MOVE":
             location_x = int(msg_list[1])
             location_y = int(msg_list[2])
             location = create_location(location_x, location_y)
-            self._current_goal = location
+            self._current_goal = location 
 
+        #If a sent message is sent, then the rest of the message will be parsed. Assigns that an agent is sent to the given location. 
         elif msg_list[0] == "SENT":
             agent_sent = int(msg_list[1])
             location_x = int(msg_list[2])
