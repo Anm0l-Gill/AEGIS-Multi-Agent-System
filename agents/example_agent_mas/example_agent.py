@@ -1,3 +1,12 @@
+# ------------------------------------------------------------
+# example_agent.py
+# Name: Puneet Dhawan |  Natesh Oad  |  Anmoldeep Gill  |  Jaimie Marchuk  |
+# Date: June 05, 2025
+# Course: CPSC 383
+# Semester: Spring 2025
+# Group Number: 8
+# ------------------------------------------------------------
+
 import math
 from typing import override
 
@@ -24,7 +33,6 @@ from aegis.common.world.agent import Agent
 from mas.agent import BaseAgent, Brain, AgentController
 import heapq
 
-
 class ExampleAgent(Brain):
     # Store any constants you want to define here
     # Example:
@@ -37,15 +45,15 @@ class ExampleAgent(Brain):
 
         # Initalize any variables or data structures here
         # Some potentially useful suggestions:
-        self._locs_with_survs_and_amount: dict[Location, int] = {}
-        self._agent_tasks : dict[int, Location] = {}
-        self._visited_locations: set[Location] = set()
-        self._agent_locations: list[Location | None] = [None] * self.NUM_AGENTS
-        self._current_goal: Location | None = None
-        self._alive_agents = [False] * self.NUM_AGENTS
-        self._help_agents : dict[int, Location] = {}
+        self._locs_with_survs_and_amount: dict[Location, int] = {} # Records the Survivors locations, and the number of survivors on a cell
+        self._agent_tasks : dict[int, Location] = {} # Records the task that an agent has, storing the location of the task, and the agent id doing the task
+        self._visited_locations: set[Location] = set() # Tracks locations that have been visited by agents.
+        self._agent_locations: list[Location | None] = [None] * self.NUM_AGENTS # Records the current location of the agents
+        self._current_goal: Location | None = None # Holds the location of the goal
+        self._alive_agents = [False] * self.NUM_AGENTS # Records a boolean list of whether an agent in the agentIDlist is dead or alive
+        self._help_agents : dict[int, Location] = {} # Records a dictionary of agents going to help, recording the Agent ID and goal location
 
-        self._leader_id = 1
+        self._leader_id = 1 # Assigns Agent ID 1 as the Leader initially
 
     @override
     def handle_send_message_result(self, smr: SEND_MESSAGE_RESULT) -> None:
@@ -53,10 +61,12 @@ class ExampleAgent(Brain):
         # Figure out some way to identify what the message is about/what info it contains, and process it accordingly.
         # smr.msg stores the string containing the message
 
+        # Splits given message by each space
         self._agent.log(f"SEND_MESSAGE_RESULT: {smr}")
         msg_list = smr.msg.split()
         world = self.get_world()
 
+        # If a status message is sent, then the rest of the message will be parsed, information such as agent location and whether an agent is alive will be learned.
         if msg_list[0] == "STATUS":
             location_x = int(msg_list[1])
             location_y = int(msg_list[2])
@@ -150,7 +160,9 @@ class ExampleAgent(Brain):
 
     @override
     def think(self) -> None:
+
         self._agent.log("Thinking")
+
         # Retrieve the current state of the world.
         world = self.get_world()
         if world is None:
@@ -161,6 +173,7 @@ class ExampleAgent(Brain):
         # return a default move action and end the turn.
         current_location = self._agent.get_location()
         current_cell = world.get_cell_at(current_location)
+
         if current_cell is None:
             self.send_and_end_turn(MOVE(Direction.CENTER))
             return None
@@ -259,62 +272,75 @@ class ExampleAgent(Brain):
         self._agent.send(command)
         self._agent.send(END_TURN())
 
+    # A* pathfinding algorithm that returns the direction and total energy cost to reach the goal location
     def a_star_path(self, start_location: Location, goal_location: Location) -> tuple:
 
+        # If already at the goal, return CENTER direction with 0 cost
         if start_location == goal_location:
             return (Direction.CENTER, 0)
 
-        to_visit =  []
+        to_visit = []  # Priority queue of (estimated_cost, path)
         world = self.get_world()
-        visited = [[False for y in range(world.height)] for x in range(world.width)]
+        visited = [[False for y in range(world.height)] for x in
+                   range(world.width)]  # Track visited cells to avoid revisiting
 
+        # Initial heuristic estimate from start to goal
         heuristic = self.chebyshev_distance(start_location, goal_location)
-        heapq.heappush(to_visit, (heuristic, [start_location]))
+        heapq.heappush(to_visit, (heuristic, [start_location]))  # Start path with start_location
 
+        # Main loop: continue while there are paths to explore
         while len(to_visit) > 0:
-            next_cell_details = heapq.heappop(to_visit)
+            next_cell_details = heapq.heappop(to_visit)  # Get path with lowest estimated cost
             next_path = next_cell_details[1]
-            next_location = next_path[-1]
+            next_location = next_path[-1]  # Current cell being explored
+
+            # Cost accumulated so far (minus heuristic)
             current_distance = next_cell_details[0] - self.chebyshev_distance(next_location, goal_location)
             next_cell = world.get_cell_at(next_location)
 
+            # Skip if already visited
             if visited[next_location.x][next_location.y]:
                 continue
 
             visited[next_location.x][next_location.y] = True
 
+            # If reached goal, compute total movement cost and return direction
             if next_location == goal_location:
                 total_move_cost = 0
-                for location in next_path[1:]:
+                for location in next_path[1:]:  # Skip start location
                     cell = world.get_cell_at(location)
                     if cell:
                         total_move_cost += cell.move_cost
                         if cell.has_survivors:
-                            total_move_cost += 1
+                            total_move_cost += 1  # Extra cost to move through survivor cell
 
                 if len(next_path) > 1:
                     return (start_location.direction_to(next_path[1]), total_move_cost)
                 else:
                     return (Direction.CENTER, total_move_cost)
 
+            # Explore all neighboring directions
             for direction in Direction:
 
                 neighbour_location = next_location.add(direction)
                 neighbour_cell = world.get_cell_at(neighbour_location)
 
+                # Skip invalid cells
                 if neighbour_cell is None:
                     continue
 
+                # Skip dangerous cells
                 if neighbour_cell.is_fire_cell() or neighbour_cell.is_killer_cell():
                     continue
 
+                # Add unvisited neighbor to queue with updated cost
                 if not visited[neighbour_location.x][neighbour_location.y]:
-
                     heuristic = self.chebyshev_distance(neighbour_location, goal_location)
                     move_cost = world.get_cell_at(neighbour_location).move_cost
 
-                    heapq.heappush(to_visit, (current_distance + heuristic + move_cost, next_path[:] + [neighbour_location]))
-
+                    heapq.heappush(to_visit,
+                                   (current_distance + heuristic + move_cost, next_path[:] + [neighbour_location]))
+        # No path found to goal
         return (None, 0)
 
     def chebyshev_distance(self, location1, location2):
