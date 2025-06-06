@@ -1,6 +1,6 @@
 # ------------------------------------------------------------
 # example_agent.py
-# Name: Puneet Dhawan |  Natesh Oad  |  Anmoldeep Gill  |  Jaimie Marchuk  |
+# Name: Puneet Dhawan (30205304), Natesh Oad (30204200), Anmoldeep Gill (30204965), Jaimie Marchuk (30112841)
 # Date: June 05, 2025
 # Course: CPSC 383
 # Semester: Spring 2025
