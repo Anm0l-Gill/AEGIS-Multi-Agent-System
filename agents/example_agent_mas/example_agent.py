@@ -350,16 +350,16 @@ class ExampleAgent(Brain):
     def distance_to(self, start_location: Location, goal_location) -> int:
         return max(abs(start_location.x - goal_location.x), abs(start_location.y - goal_location.y))
 
-    # This function finds the nearest charging cell to the current location
+    # Function finds the nearest charging cell to the current location
     def get_nearest_charging_cell(self, world: World, current_location: Location) -> Location:
         min_distance = float("inf")
         charging_cell = None
 
-        # Loop through all cells in the world to find the nearest charging cell
+        # Loop through all cells in the world to find nearest charging cell
         for row in range(world.height):
             for col in range(world.width):
                 cell = world.get_cell_at(create_location(row, col))
-                # Check if the cell is a charging cell.
+                # Check if the cell is a charging cell
                 if cell.is_charging_cell():
                     # Calculate the distance from the current location to the charging cell
                     distance_to_cell = self.distance_to(current_location, current_location)
@@ -374,7 +374,7 @@ class ExampleAgent(Brain):
 
         return charging_cell.location
 
-    # This function finds the cheapest (closest/lowest move cost) survivor location to save
+    # The function below finds the cheapest (closest/lowest move cost) survivor location to save
     def get_cheapest_survivor (self, world: World, current_location: Location) -> Location:
 
         tasks = []
@@ -406,11 +406,16 @@ class ExampleAgent(Brain):
         # If no goal was found, return None
         return None
 
+    # This function checks the leaders status and assigns a new leader if the current one is dead 
     def check_leader_status(self) -> None:
+        # If the agent is not the leader and the round number is greater than 1, check if the leader is alive
         if self._agent.get_round_number() > 1 and self._agent.get_agent_id().id != self._leader_id:
+            # Check if the leader is alive
             if not self._alive_agents[self._leader_id - 1]:
                 print(f"Leader {self._leader_id} unresponsive.")
+                # If leader is unresponsive, find the next alive agent
                 for i in range(self.NUM_AGENTS):
+                    # if the next agent is alive, assign them as the new leader
                     if self._alive_agents[i]:
                         self._leader_id = i + 1
                         break
@@ -418,17 +423,22 @@ class ExampleAgent(Brain):
 
         return None
 
+    # The function below inits the world by checking each cell for survivors and their locations
     def initialize_world(self, world: World) -> None:
+        # Loop through all cells in the world to find survivors and their locations
         for row in range(world.width):
             for col in range(world.height):
                 grid_location = create_location(row, col)
                 grid_cell = world.get_cell_at(grid_location)
-
+                # If the cell has survivors add location and the num of survivors to the dict
                 if grid_cell.has_survivors:
                     self._locs_with_survs_and_amount[grid_location] = 1
 
+    # This function sends a status message to all agents with the current location and energy level
     def send_status_message(self, current_location: Location) -> None:
+        # This message contains the current location of the agent (x and y) and its energy level
         message = f"STATUS {current_location.x} {current_location.y} {self._agent.get_energy_level()}"
+        # Send the message to all agents
         self._agent.send(SEND_MESSAGE(AgentIDList(), message))
 
         return None
@@ -488,30 +498,37 @@ class ExampleAgent(Brain):
                         return self.send_and_end_turn(MOVE(next_direction))
         return False
 
+    # This function checks if an agent has visited a location with survivor and sends a message if survivor is successfully saved
     def check_surv_save(self, world: World):
+        # If the agent has visited locations, pop the last visited location and check if it has survivors
         if self._visited_locations:
             previous_location = self._visited_locations.pop()
             previous_cell = world.get_cell_at(previous_location)
+            # If does not have survivors, send a message with the location and energy level and that the survivor was saved
             if not previous_cell.has_survivors:
                 message = f"SAVED {previous_location.x} {previous_location.y} {self._agent.get_energy_level()}"
                 self._agent.send(SEND_MESSAGE(AgentIDList(), message))
                 if self._agent.get_agent_id().id in self._help_agents.keys():
                     self._help_agents.pop(self._agent.get_agent_id().id)
 
+    # This function handles the current cell action based on the top layer of the cell
     def current_cell_action(self, current_location: Location, current_cell: Cell) -> bool:
+        # Check if current cell has survivors, if so, check the top layer of the cell
         if current_cell.has_survivors:
             top_layer = current_cell.get_top_layer()
 
+            # If the top layer is rubble, check if the agent has enough energy and agents to remove it
             if isinstance(top_layer, Rubble):
                 agents_required = top_layer.remove_agents
                 energy_required = top_layer.remove_energy
                 agents_present = current_cell.agent_id_list.size()
 
+                # If more than one agent required, send TEAM_DIG 
                 if agents_required > 1:
                     if agents_present >= agents_required:
                         self._alive_agents = [False] * self.NUM_AGENTS
                         return self.send_and_end_turn(TEAM_DIG())
-
+                # If only one agent is required, check if the agent has enough energy to remove the rubble
                 else:
                     self._alive_agents = [False] * self.NUM_AGENTS
                     return self.send_and_end_turn(TEAM_DIG())
