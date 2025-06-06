@@ -57,6 +57,7 @@ class ExampleAgent(Brain):
 
     @override
     def handle_send_message_result(self, smr: SEND_MESSAGE_RESULT) -> None:
+        """Handles the message sent by agents, and processes their message to update world state"""
         # This runs whenever a message is recieved by this agent. Messages are recieved one round after they are sent.
         # Figure out some way to identify what the message is about/what info it contains, and process it accordingly.
         # smr.msg stores the string containing the message
@@ -167,6 +168,7 @@ class ExampleAgent(Brain):
 
     @override
     def think(self) -> None:
+        """Determines the next course of action for the agent given the current state of the world"""
 
         self._agent.log("Thinking")
 
@@ -185,83 +187,123 @@ class ExampleAgent(Brain):
             self.send_and_end_turn(MOVE(Direction.CENTER))
             return None
 
+        # Check if the leader is alive, otherwise reassign one of the followers as the leader
         self.check_leader_status()
 
+        # On the first round, initialize the world and have all agents send in their location (through messages0
         if self._agent.get_round_number() == 1:
 
             self.initialize_world(world)
             self.send_status_message(current_location)
 
+        # Check if the current agent is the leader, then assign the tasks to followers
         if self._agent.get_agent_id().id == self._leader_id:
 
+            # Leader sends in a status message (in the event that the leader dies, other agents have agent info)
             self.send_status_message(current_location)
+
+            # Clear the previously given tasks (new ones will be assigned based on distance)
             self._agent_tasks.clear()
 
+            # Check if the dictionary with survivor location is populated, then assign new tasks
             if self._locs_with_survs_and_amount:
 
                 self.leader_assign_tasks()
 
         else:
+            # Below code is for followers (note the leader does act as a follower as well)
 
+            # Send status a message to alert all agent's of their location
             self.send_status_message(current_location)
 
+        # Check if the closest survivor is present (least move cost)
         if self.get_cheapest_survivor(world, current_location) is not None:
+
+            # Retrieve the energy cost of the cheapest survivor
             _, energy_cost = self.a_star_path(current_location, self.get_cheapest_survivor(world, current_location))
+
+            # Check if the agent has enough energy to save the closest survivor
             if self._agent.get_energy_level() < energy_cost:
+
+                # If the current cell is charging, send agent to sleep to gain energy
                 if current_cell.is_charging_cell():
                     self._alive_agents = [False] * self.NUM_AGENTS
                     return self.send_and_end_turn(SLEEP())
                 else:
+
+                    # Send agent to the closest charging station on the map
                     charging_cell = self.get_nearest_charging_cell(world, current_location)
                     if charging_cell is not None:
                         next_direction,_ = self.a_star_path(current_location, charging_cell)
                         self._alive_agents = [False] * self.NUM_AGENTS
                         return self.send_and_end_turn(MOVE(next_direction))
 
+        # Check if the previous cell with a survivor has been saved, send message to leader
         self.check_surv_save(world)
+
+        # If the agent is on top of cell with a survivor, save/dig the current location
         self.current_cell_action(current_location, current_cell)
 
+        # Check if the agent has a goal assigned to it
         if self._current_goal:
+
+            # Check if the current goal is either has survivors or is a charging cell
             if world.get_cell_at(self._current_goal).has_survivors or world.get_cell_at(self._current_goal).is_charging_cell():
 
+                # If the agent has arrived at the goal, check the cell and either save/dig/sleep
                 if current_location == self._current_goal:
                     if self.handle_at_goal(current_location, current_cell):
                         return None
 
                 else:
 
+                    # Check if the agent has enough energy to save the closest survivor
                     if self.get_cheapest_survivor(world, current_location) is not None:
+
+                        # Retrieve the energy cost from the closest agent
                         _, energy_cost = self.a_star_path(current_location, self.get_cheapest_survivor(world, current_location))
 
+                        # If the energy it takes is greater than what the agent has, continue to charging grid
                         if self._agent.get_energy_level() < energy_cost:
                             charging_cell = self.get_nearest_charging_cell(world, current_location)
+
+                            # Send agent to the closest charging grid
                             if charging_cell:
                                 next_direction,_ = self.a_star_path(current_location, charging_cell)
                                 self._alive_agents = [False] * self.NUM_AGENTS
                                 return self.send_and_end_turn(MOVE(next_direction))
+
+                            # Otherwise, send the agent to the goal (no charging grid, agent will die)
                             else:
                                 next_direction,_ = self.a_star_path(current_location, self._current_goal)
                                 self._alive_agents = [False] * self.NUM_AGENTS
                                 return self.send_and_end_turn(MOVE(next_direction))
 
+                    # Otherwise continue to the goal if it has enough energy
                     next_direction,_ = self.a_star_path(current_location, self._current_goal)
                     self._alive_agents = [False] * self.NUM_AGENTS
                     return self.send_and_end_turn(MOVE(next_direction))
             else:
 
+                # If the current goal has no survivors (saved by other agents), then assign task to agent
                 self.self_assign_goal(world)
 
+                # If there is a self assigned task, continue to the next location
                 if self._current_goal:
                     next_direction, _ = self.a_star_path(current_location, self._current_goal)
                     self._alive_agents = [False] * self.NUM_AGENTS
                     return self.send_and_end_turn(MOVE(next_direction))
+
+                # Otherwise, wait for the next round for the leader to assign tasks
                 else:
                     return self.send_and_end_turn(MOVE(Direction.CENTER))
 
+        # Otherwise stay put, wait for leader to assign new tasks
         else:
             self._alive_agents = [False] * self.NUM_AGENTS
             return self.send_and_end_turn(MOVE(Direction.CENTER))
 
+        # If no behaviour is matched with the above conditions, agent is directed to stay put.
         self._alive_agents = [False] * self.NUM_AGENTS
         return self.send_and_end_turn(MOVE(Direction.CENTER))
 
@@ -281,6 +323,7 @@ class ExampleAgent(Brain):
 
     # A* pathfinding algorithm that returns the direction and total energy cost to reach the goal location
     def a_star_path(self, start_location: Location, goal_location: Location) -> tuple:
+        """Determines the shortest path using A-Star Algorithm between a start and goal location."""
 
         # If already at the goal, return CENTER direction with 0 cost
         if start_location == goal_location:
@@ -352,14 +395,17 @@ class ExampleAgent(Brain):
 
     # Utilizing Chebyshev distance as the heuristic, as it works for equally for all 8 directions.
     def chebyshev_distance(self, location1, location2):
+        """Chebyshev distance between two locations (used as a heuristic).)"""
         return max(abs(location1.x - location2.x), abs(location1.y - location2.y))
 
     # Helper Method, essentially doing the same as chebyshev
     def distance_to(self, start_location: Location, goal_location) -> int:
+        """Determines the x,y distance between two locations."""
         return max(abs(start_location.x - goal_location.x), abs(start_location.y - goal_location.y))
 
-    # Function finds the nearest charging cell to the current location
+
     def get_nearest_charging_cell(self, world: World, current_location: Location) -> Location:
+        """Finds the nearest charging cell in the world."""
         min_distance = float("inf")
         charging_cell = None
 
@@ -382,8 +428,8 @@ class ExampleAgent(Brain):
 
         return charging_cell.location
 
-    # The function below finds the cheapest (closest/lowest move cost) survivor location to save
     def get_cheapest_survivor (self, world: World, current_location: Location) -> Location:
+        """Finds the closest survivor cell in the world to a given location."""
 
         tasks = []
         occupied_agents = []
@@ -414,8 +460,8 @@ class ExampleAgent(Brain):
         # If no goal was found, return None
         return None
 
-    # This function checks the leaders status and assigns a new leader if the current one is dead 
     def check_leader_status(self) -> None:
+        """Checks if the leader's status (alive or dead), otherwise assigns a new leader"""
         # If the agent is not the leader and the round number is greater than 1, check if the leader is alive
         if self._agent.get_round_number() > 1 and self._agent.get_agent_id().id != self._leader_id:
             # Check if the leader is alive
@@ -433,6 +479,7 @@ class ExampleAgent(Brain):
 
     # The function below inits the world by checking each cell for survivors and their locations
     def initialize_world(self, world: World) -> None:
+        """Initializes the world with the locations of all survivors"""
         # Loop through all cells in the world to find survivors and their locations
         for row in range(world.width):
             for col in range(world.height):
@@ -444,6 +491,7 @@ class ExampleAgent(Brain):
 
     # This function sends a status message to all agents with the current location and energy level
     def send_status_message(self, current_location: Location) -> None:
+        """Sends a status message to the agent with the location and current energy level"""
         # This message contains the current location of the agent (x and y) and its energy level
         message = f"STATUS {current_location.x} {current_location.y} {self._agent.get_energy_level()}"
         # Send the message to all agents
@@ -453,6 +501,7 @@ class ExampleAgent(Brain):
 
     # Assigns tasks to available agents based on proximity.
     def leader_assign_tasks(self) -> None:
+        """Assigns the tasks to the followers based on the current distance to survivors"""
         tasks = [] # Min-heap of (distance, agent_id, goal) for task assignment prioritization
         occupied_agents = [] # Track which agents are already assigned a task
         task_taken = [] # Track which goals have already been assigned
@@ -499,32 +548,9 @@ class ExampleAgent(Brain):
 
         return None
 
-    # Checks if the agent has enough energy to reach the cheapest survivor.
-    def handle_low_energy_strategy(self, world: World, current_location: Location, current_cell: Cell) -> bool:
-        # Determine the nearest reachable survivor to the current location
-        possible_target = self.get_cheapest_survivor(world, current_location)
 
-        if possible_target is not None:
-            # Compute the energy cost required to reach the survivor using A* pathfinding
-            _, energy_cost = self.a_star_path(current_location, possible_target)
-
-            if self._agent.get_energy_level() < energy_cost: # If current energy is insufficient to reach the survivor
-                if current_cell.is_charging_cell(): # If already on a charging cell, choose to sleep and recharge
-                    self._alive_agents = [False] * self.NUM_AGENTS
-                    return self.send_and_end_turn(SLEEP())
-                else:
-                    # Otherwise, find the nearest charging cell and move toward it
-                    charging_cell = self.get_nearest_charging_cell(world, current_location)
-                    if charging_cell is not None:
-                        next_direction, _ = self.a_star_path(current_location, charging_cell)
-                        self._alive_agents = [False] * self.NUM_AGENTS
-                        return self.send_and_end_turn(MOVE(next_direction))
-
-        # If no action was taken (either enough energy or no valid charging path), return False
-        return False
-
-    # This function checks if an agent has visited a location with survivor and sends a message if survivor is successfully saved
     def check_surv_save(self, world: World):
+        """checks if an agent has visited a location with survivor and sends a message if survivor is successfully saved."""
         # If the agent has visited locations, pop the last visited location and check if it has survivors
         if self._visited_locations:
             previous_location = self._visited_locations.pop()
@@ -536,8 +562,8 @@ class ExampleAgent(Brain):
                 if self._agent.get_agent_id().id in self._help_agents.keys():
                     self._help_agents.pop(self._agent.get_agent_id().id)
 
-    # This function handles the current cell action based on the top layer of the cell
     def current_cell_action(self, current_location: Location, current_cell: Cell) -> bool:
+        """Handles the current cell action based on the top layer of the cell"""
         # Check if current cell has survivors, if so, check the top layer of the cell
         if current_cell.has_survivors:
             top_layer = current_cell.get_top_layer()
@@ -564,34 +590,42 @@ class ExampleAgent(Brain):
 
         return False
 
-    def handle_at_goal(self, current_location: Location, current_cell: Cell) -> bool:
-        top_layer = current_cell.get_top_layer()
 
+    def handle_at_goal(self, current_location: Location, current_cell: Cell) -> bool:
+        """Handles agent behavior upon reaching the goal location: Saves survivor if present, Attempts to clear rubble
+        (alone or as a team).Recharges if on a charging cell, Requests help if rubble requires more agents"""
+        top_layer = current_cell.get_top_layer()  # Get the top object in the current cell (could be Survivor, Rubble, etc.)
+
+        # If it's a survivor, save them
         if isinstance(top_layer, Survivor):
             self._visited_locations.add(current_location)
             return self.send_and_end_turn(SAVE_SURV())
 
+        # If the top layer is rubble, then check the agents needed to clear (if enough then clear without other agents), if not then send a help request
         elif isinstance(top_layer, Rubble):
-            agents_required = top_layer.remove_agents
-            energy_required = top_layer.remove_energy
-            agents_present = current_cell.agent_id_list.size()
+            agents_required = top_layer.remove_agents  # checks agents needed to clear
+            energy_required = top_layer.remove_energy  # checks energy needed to clear
+            agents_present = current_cell.agent_id_list.size()  # checks numbers of agents on current help cell
 
+            # If it needs more than one agent
             if agents_required > 1:
-
+                # Enough agents are present, perform team dig
                 if agents_present >= agents_required:
                     self._alive_agents = [False] * self.NUM_AGENTS
                     return self.send_and_end_turn(TEAM_DIG())
-
                 else:
+                    # Not enough agents, request help and wait
                     message = f"HELP {current_location.x} {current_location.y} {agents_required} {energy_required}"
                     self._agent.send(SEND_MESSAGE(AgentIDList(), message))
                     self._alive_agents = [False] * self.NUM_AGENTS
                     return self.send_and_end_turn(MOVE(Direction.CENTER))
 
             else:
+                # Only one agent needed, perform dig
                 self._alive_agents = [False] * self.NUM_AGENTS
                 return self.send_and_end_turn(TEAM_DIG())
 
+        # If on a charging cell, stay and recharge
         elif current_cell.is_charging_cell():
             self._alive_agents = [False] * self.NUM_AGENTS
             return self.send_and_end_turn(SLEEP())
@@ -599,49 +633,82 @@ class ExampleAgent(Brain):
         return None
 
     def self_assign_goal(self, world: World):
+        """Assigns a task to an agent, when the current task has no survivor or charging grid."""
+
+        # Retrieve the current location of the agent
         current_location = self._agent_locations[self._agent.get_agent_id().id - 1]
+
+        # Send a status message to all agens of their location
         message = f"STATUS {current_location.x} {current_location.y} {self._agent.get_energy_level()}"
         self._agent.send(SEND_MESSAGE(AgentIDList(), message))
 
-        # Step 1: Gather data
+        # Append all available goals (those that have survivor count greater than 0)
         available_goals = [goal for goal in self._locs_with_survs_and_amount.keys()
                            if self._locs_with_survs_and_amount[goal] > 0]
+
+        # Append all alive agents
         alive_agents = [agent_id for agent_id in range(1, self.NUM_AGENTS + 1)
                         if self._alive_agents[agent_id - 1]]
 
-        # Step 2: Build task queue
+        # Array to store all tasks
         tasks = []
+
+        # Loop through all alive agents
         for agent_id in alive_agents:
+            # Retrieve that agents location
             agent_location = self._agent_locations[agent_id - 1]
+
+            # Loop through all goals
             for goal in available_goals:
+
+                # If the goal does not have a survivor skip it (due to discrepancy through worlds)
                 if not world.get_cell_at(goal).has_survivors:
                     continue
+
+                # Check if the goal is reachable
                 is_reachable, _ = self.a_star_path(agent_location, goal)
+
+                # Add the task to the array using a min-heap
                 if is_reachable:
                     distance = self.distance_to(agent_location, goal)
                     heapq.heappush(tasks, (distance, agent_id, goal))
 
-        # Step 3: Compute global assignments
-        assignments = {}
-        occupied_agents = set()
-        task_taken = set()
 
+        assignments = {} # Stores the assigned task to an unique agent
+        occupied_agents = set() # Stores the agents that have been given a task
+        task_taken = set() # Stores the task that has been assigned
+
+        # While the tasks are present in the array
         while tasks:
+
+            # Pop the task from the heap (will retrieve the task with the smallest distance)
             distance, agent_id, goal = heapq.heappop(tasks)
+
+            # Add this task and agent to the above data structures for tracking purposes
             if agent_id not in occupied_agents and goal not in task_taken:
                 assignments[agent_id] = goal
                 occupied_agents.add(agent_id)
                 task_taken.add(goal)
 
-        # Step 4: Adopt my assignment
+        # Retrieve the id of the current agent
         my_id = self._agent.get_agent_id().id
+
+        # Check if this agent has been given a task
         if my_id in assignments:
+
+            # Set this task to the agent's current goal
             self._current_goal = assignments[my_id]
+
+            # Alert the agent (itself) to move to this goal for next rounds
             message = f"MOVE {self._current_goal.x} {self._current_goal.y}"
             self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(my_id, 1)]), message))
+
+            # Send a message alerting all agents that this task has been taken
             alert_everyone = f"SENT {my_id} {self._current_goal.x} {self._current_goal.y}"
             self._agent.send(SEND_MESSAGE(AgentIDList(), alert_everyone))
             print(f"Reassigned {my_id} to {self._current_goal}")
+
+        # No task was assigned, stay put
         else:
             self._current_goal = None
             print("No assignment")
