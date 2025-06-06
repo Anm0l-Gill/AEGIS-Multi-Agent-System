@@ -350,10 +350,11 @@ class ExampleAgent(Brain):
         # No path found to goal
         return (None, 0)
 
+    # Utilizing Chebyshev distance as the heuristic, as it works for equally for all 8 directions.
     def chebyshev_distance(self, location1, location2):
         return max(abs(location1.x - location2.x), abs(location1.y - location2.y))
 
-    
+    # Helper Method, essentially doing the same as chebyshev
     def distance_to(self, start_location: Location, goal_location) -> int:
         return max(abs(start_location.x - goal_location.x), abs(start_location.y - goal_location.y))
 
@@ -440,38 +441,47 @@ class ExampleAgent(Brain):
 
         return None
 
+    # Assigns tasks to available agents based on proximity.
     def leader_assign_tasks(self) -> None:
-        tasks = []
-        occupied_agents = []
-        task_taken = []
+        tasks = [] # Min-heap of (distance, agent_id, goal) for task assignment prioritization
+        occupied_agents = [] # Track which agents are already assigned a task
+        task_taken = [] # Track which goals have already been assigned
 
+        # Loop through all agents to determine who is eligible for task assignment
         for agent_id in range(1, self.NUM_AGENTS + 1):
-            if not self._alive_agents[agent_id - 1]:
+            if not self._alive_agents[agent_id - 1]: # Skip dead agents
                 continue
 
-            if agent_id in self._help_agents.keys():
+            if agent_id in self._help_agents.keys(): # Skip agents that are already helping others
                 continue
 
+            # Check all survivor locations that require help
             for goal in self._locs_with_survs_and_amount.keys():
                 num_of_survs = self._locs_with_survs_and_amount[goal]
                 agent_location = self._agent_locations[agent_id - 1]
                 is_reachable, _ = self.a_star_path(agent_location, goal)
 
+                # Skip goals already completed or already assigned
                 if num_of_survs == 0 or goal in self._agent_tasks.values():
                     continue
 
+                # If the agent can reach the goal, add to task list with priority based on distance
                 if is_reachable:
                     distance = self.distance_to(agent_location, goal)
                     heapq.heappush(tasks, (distance, agent_id, goal))
 
+        # Assign tasks from the priority queue
         while tasks:
             distance, agent_id, goal = heapq.heappop(tasks)
+            # Assign if agent and goal haven't already been taken
             if agent_id not in occupied_agents and goal not in task_taken:
                 message = f"MOVE {goal.x} {goal.y}"
-                self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_id, 1)]), message))
-                self._agent_tasks[agent_id] = goal
+                self._agent.send(SEND_MESSAGE(AgentIDList([AgentID(agent_id, 1)]), message)) # Send task to the specific agent
+                self._agent_tasks[agent_id] = goal # Record the task assignment
                 occupied_agents.append(agent_id)
                 task_taken.append(goal)
+
+                # Broadcast assignment to all agents
                 alert_everyone = f"SENT {agent_id} {goal.x} {goal.y}"
                 self._agent.send(SEND_MESSAGE(AgentIDList(), alert_everyone))
                 self._agent_tasks[agent_id] = goal
