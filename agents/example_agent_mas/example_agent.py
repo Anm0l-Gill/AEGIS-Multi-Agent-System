@@ -346,50 +346,64 @@ class ExampleAgent(Brain):
     def chebyshev_distance(self, location1, location2):
         return max(abs(location1.x - location2.x), abs(location1.y - location2.y))
 
+    
     def distance_to(self, start_location: Location, goal_location) -> int:
         return max(abs(start_location.x - goal_location.x), abs(start_location.y - goal_location.y))
 
+    # This function finds the nearest charging cell to the current location
     def get_nearest_charging_cell(self, world: World, current_location: Location) -> Location:
         min_distance = float("inf")
         charging_cell = None
 
+        # Loop through all cells in the world to find the nearest charging cell
         for row in range(world.height):
             for col in range(world.width):
                 cell = world.get_cell_at(create_location(row, col))
+                # Check if the cell is a charging cell.
                 if cell.is_charging_cell():
+                    # Calculate the distance from the current location to the charging cell
                     distance_to_cell = self.distance_to(current_location, current_location)
+                    # If this cell is closer than the previous cells, update the nearest charging cell
                     if distance_to_cell < min_distance:
                         min_distance = distance_to_cell
                         charging_cell = cell
 
+        # If no charging cell was found return None
         if charging_cell is None:
             return None
 
         return charging_cell.location
 
+    # This function finds the cheapest (closest/lowest move cost) survivor location to save
     def get_cheapest_survivor (self, world: World, current_location: Location) -> Location:
 
         tasks = []
         occupied_agents = []
         task_taken = []
 
+        # Loop through all the locations with survivors and amounts
         for goal in self._locs_with_survs_and_amount.keys():
             num_of_survs = self._locs_with_survs_and_amount[goal]
+            # Use A* algorithm to check if the goal is reachable from the current location
             is_reachable = self.a_star_path(current_location, goal)
             goal_cell = world.get_cell_at(goal)
 
+            # If the number of survivors is 0 or the goal does not have survivors, skip this goal
             if num_of_survs == 0 or not goal_cell.has_survivors:
                 continue
 
+            # If the goal is reachable and has survivors, calculate the distance and add it to the heapq
             if is_reachable and goal_cell.has_survivors:
                 distance = self.distance_to(current_location, goal)
                 heapq.heappush(tasks, (distance, self._agent.get_agent_id().id, goal))
 
+        # Loop through the tasks and find the closest goal that is not taken by another agent
         while tasks:
             distance, agent_id, goal = heapq.heappop(tasks)
             if agent_id not in occupied_agents and goal not in task_taken:
                 return goal
 
+        # If no goal was found, return None
         return None
 
     def check_leader_status(self) -> None:
