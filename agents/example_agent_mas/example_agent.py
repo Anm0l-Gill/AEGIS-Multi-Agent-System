@@ -499,20 +499,28 @@ class ExampleAgent(Brain):
 
         return None
 
+    # Checks if the agent has enough energy to reach the cheapest survivor.
     def handle_low_energy_strategy(self, world: World, current_location: Location, current_cell: Cell) -> bool:
+        # Determine the nearest reachable survivor to the current location
         possible_target = self.get_cheapest_survivor(world, current_location)
+
         if possible_target is not None:
+            # Compute the energy cost required to reach the survivor using A* pathfinding
             _, energy_cost = self.a_star_path(current_location, possible_target)
-            if self._agent.get_energy_level() < energy_cost:
-                if current_cell.is_charging_cell():
+
+            if self._agent.get_energy_level() < energy_cost: # If current energy is insufficient to reach the survivor
+                if current_cell.is_charging_cell(): # If already on a charging cell, choose to sleep and recharge
                     self._alive_agents = [False] * self.NUM_AGENTS
                     return self.send_and_end_turn(SLEEP())
                 else:
+                    # Otherwise, find the nearest charging cell and move toward it
                     charging_cell = self.get_nearest_charging_cell(world, current_location)
                     if charging_cell is not None:
                         next_direction, _ = self.a_star_path(current_location, charging_cell)
                         self._alive_agents = [False] * self.NUM_AGENTS
                         return self.send_and_end_turn(MOVE(next_direction))
+
+        # If no action was taken (either enough energy or no valid charging path), return False
         return False
 
     # This function checks if an agent has visited a location with survivor and sends a message if survivor is successfully saved
