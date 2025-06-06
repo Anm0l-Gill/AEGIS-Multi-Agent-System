@@ -33,7 +33,6 @@ from aegis.common.world.agent import Agent
 from mas.agent import BaseAgent, Brain, AgentController
 import heapq
 
-
 class ExampleAgent(Brain):
     # Store any constants you want to define here
     # Example:
@@ -59,7 +58,7 @@ class ExampleAgent(Brain):
         # Figure out some way to identify what the message is about/what info it contains, and process it accordingly.
         # smr.msg stores the string containing the message
 
-        #splits given message by each space
+        # Splits given message by each space
         self._agent.log(f"SEND_MESSAGE_RESULT: {smr}")
         msg_list = smr.msg.split()
         world = self.get_world()
@@ -427,63 +426,74 @@ class ExampleAgent(Brain):
         self._agent.send(command)
         self._agent.send(END_TURN())
 
-    # A*
+    # A* pathfinding algorithm that returns the direction and total energy cost to reach the goal location
     def a_star_path(self, start_location: Location, goal_location: Location) -> tuple:
 
+        # If already at the goal, return CENTER direction with 0 cost
         if start_location == goal_location:
             return (Direction.CENTER, 0)
 
-        to_visit = []
+        to_visit = [] # Priority queue of (estimated_cost, path)
         world = self.get_world()
-        visited = [[False for y in range(world.height)] for x in range(world.width)]
+        visited = [[False for y in range(world.height)] for x in range(world.width)] # Track visited cells to avoid revisiting
 
+        # Initial heuristic estimate from start to goal
         heuristic = self.chebyshev_distance(start_location, goal_location)
-        heapq.heappush(to_visit, (heuristic, [start_location]))
+        heapq.heappush(to_visit, (heuristic, [start_location])) # Start path with start_location
 
+        # Main loop: continue while there are paths to explore
         while len(to_visit) > 0:
-            next_cell_details = heapq.heappop(to_visit)
+            next_cell_details = heapq.heappop(to_visit) # Get path with lowest estimated cost
             next_path = next_cell_details[1]
-            next_location = next_path[-1]
+            next_location = next_path[-1] # Current cell being explored
+
+            # Cost accumulated so far (minus heuristic)
             current_distance = next_cell_details[0] - self.chebyshev_distance(next_location, goal_location)
             next_cell = world.get_cell_at(next_location)
 
+            # Skip if already visited
             if visited[next_location.x][next_location.y]:
                 continue
 
             visited[next_location.x][next_location.y] = True
 
+            # If reached goal, compute total movement cost and return direction
             if next_location == goal_location:
                 total_move_cost = 0
-                for location in next_path[1:]:
+                for location in next_path[1:]:  # Skip start location
                     cell = world.get_cell_at(location)
                     if cell:
                         total_move_cost += cell.move_cost
                         if cell.has_survivors:
-                            total_move_cost += 1
+                            total_move_cost += 1 # Extra cost to move through survivor cell
 
                 if len(next_path) > 1:
                     return (start_location.direction_to(next_path[1]), total_move_cost)
                 else:
                     return (Direction.CENTER, total_move_cost)
 
+            # Explore all neighboring directions
             for direction in Direction:
 
                 neighbour_location = next_location.add(direction)
                 neighbour_cell = world.get_cell_at(neighbour_location)
 
+                # Skip invalid cells
                 if neighbour_cell is None:
                     continue
 
+                # Skip dangerous cells
                 if neighbour_cell.is_fire_cell() or neighbour_cell.is_killer_cell():
                     continue
 
+                # Add unvisited neighbor to queue with updated cost
                 if not visited[neighbour_location.x][neighbour_location.y]:
                     heuristic = self.chebyshev_distance(neighbour_location, goal_location)
                     move_cost = world.get_cell_at(neighbour_location).move_cost
 
                     heapq.heappush(to_visit,
                                    (current_distance + heuristic + move_cost, next_path[:] + [neighbour_location]))
-
+        # No path found to goal
         return (None, 0)
 
     # Utilizing Chebyshev distance as the huerisitic, as it works for equally for all 8 directions.
